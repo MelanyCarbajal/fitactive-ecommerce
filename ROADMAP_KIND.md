@@ -2,7 +2,7 @@
 
 > **Proyecto:** `fitactive-ecommerce`  
 > **Objetivo:** Desplegar el stack completo en un clúster local de **Kubernetes (Kind)** con arquitectura orientada a mitigar **Puntos Únicos de Falla (SPOF)** del negocio mediante réplicas, almacenamiento persistente (`PVC`), autoescalado (`HPA`) y gestión segura de credenciales (`Secrets`) hacia **Supabase**.  
-> **Estado general:** 🟢 Fase 1 (Dockerización local) completada — Listo para Fase 2 (Clúster Kind)
+> **Estado general:** 🟢 Fases 1, 2, 3 y pruebas Anti-SPOF (4.1–4.4) completadas — Pendiente únicamente entrega de capturas/PPT (4.5)
 
 ---
 
@@ -27,9 +27,11 @@
 - **Docker Compose Local (Validado):**
   - Backend Healthcheck: `http://localhost:4000/api/health` → `HTTP/1.1 200 OK`
   - Frontend + Proxy Nginx: `http://localhost:8080/api/health` → `HTTP/1.1 200 OK`
-- **Kubernetes Kind (Pendiente de desplegar):**
-  - Frontend (Port-Forward / Ingress): `http://localhost:8080` *(pendiente)*
-  - Backend Service interno (DNS K8s): `http://backend-service:4000` *(pendiente)*
+- **Kubernetes Kind (`fitactive-cluster`, Validado):**
+  - Frontend (Port-Forward activo): `http://localhost:8080` → `HTTP/1.1 200 OK` (`/api/health`)
+  - Backend Service interno (DNS K8s): `http://backend-service:4000` (`ClusterIP 10.96.96.97`)
+  - HPA activo: `backend-hpa` (`cpu: 1%/70%`, `minReplicas: 2`, `maxReplicas: 4`)
+  - PVC activo: `uploads-pvc` (`Bound`, `1Gi`, `RWO`) montado en `/app/uploads`
 
 ---
 
@@ -104,23 +106,69 @@ Para sustentar el proyecto desde la perspectiva de **Arquitectura Cloud / Alta D
 - [x] **1.4** Validar el proxy de Nginx en `http://localhost:8080/api/health` devolviendo `HTTP/1.1 200 OK` hacia `backend:4000`.
 - [x] **1.5** Convertir `frontend/nginx.conf` en plantilla dinámica `frontend/nginx.conf.template` usando `envsubst` con `${BACKEND_URL}` y `proxy_ssl_server_name on;`.
 
-### Fase 2: Clúster Kind e Infraestructura Base
-- [ ] **2.1** Verificar herramientas instaladas en local: `kind`, `kubectl` y `docker`.
-- [ ] **2.2** Crear archivo de configuración del clúster (`k8s/kind-config.yaml`) y levantar el clúster (`kind create cluster --name fitactive-cluster --config k8s/kind-config.yaml`).
-- [ ] **2.3** Instalar `metrics-server` en Kind (con `--kubelet-insecure-tls`) para habilitar métricas de CPU/memoria requeridas por el `HPA`.
-- [ ] **2.4** Construir las imágenes finales (con los `VITE_*` build-args reales si aplica) y cargarlas al nodo de Kind (`kind load docker-image ... --name fitactive-cluster`).
+### Fase 2: Clúster Kind e Infraestructura Base (Completada)
+- [x] **2.1** Verificar herramientas instaladas en local: `kind`, `kubectl` y `docker`.
+- [x] **2.2** Levantar el clúster `fitactive-cluster` de forma automatizada mediante `k8s/deploy-kind.ps1`.
+- [x] **2.3** Instalar `metrics-server` en Kind (con `--kubelet-insecure-tls`) para habilitar métricas de CPU/memoria requeridas por el `HPA`.
+- [x] **2.4** Reconstruir la imagen del frontend con `--env-file .env.azure` y cargar las imágenes al nodo de Kind (`kind load docker-image ... --name fitactive-cluster`).
 
-### Fase 3: Manifiestos Kubernetes Anti-SPOF y Secrets de Supabase
-- [ ] **3.1** Crear el namespace `fitactive` y aplicar `Secret` (credenciales reales de Supabase, BaaS y Mercado Pago, sin subir valores reales a Git) + `ConfigMap` (`PORT=4000`, `BACKEND_URL=http://backend-service:4000`, `CLIENT_URL`, etc.).
-- [ ] **3.2** Crear y aplicar `PersistentVolumeClaim` (`k8s/pvc-uploads.yaml`) para `/app/uploads`.
-- [ ] **3.3** Desplegar **Backend** (`k8s/backend-deployment.yaml` y `k8s/backend-service.yaml`) con **`replicas: 2`**, `readinessProbe`/`livenessProbe` en `/api/health`, `resources.requests/limits` y montaje del PVC en `/app/uploads`.
-- [ ] **3.4** Crear y aplicar **`HPA`** para el Backend (`k8s/backend-hpa.yaml`, ej. `minReplicas: 2`, `maxReplicas: 5`, umbral CPU 70%).
-- [ ] **3.5** Desplegar **Frontend** (`k8s/frontend-deployment.yaml` y `k8s/frontend-service.yaml`) con **`replicas: 2`**, `readinessProbe` en `/` y variable `BACKEND_URL=http://backend-service:4000`.
-- [ ] **3.6** Exponer el Frontend localmente vía `kubectl port-forward` o Ingress en `http://localhost:8080`.
+### Fase 3: Manifiestos Kubernetes Anti-SPOF y Secrets de Supabase (Completada)
+- [x] **3.1** Crear el namespace `fitactive` (`k8s/00-namespace.yaml`) y aplicar `ConfigMap` + `Secret` (`k8s/01-config-secrets.yaml`) poblado dinámicamente desde `.env.azure` hacia Supabase.
+- [x] **3.2** Crear y aplicar `PersistentVolumeClaim` (`k8s/02-pvc.yaml`, `uploads-pvc`) para `/app/uploads`.
+- [x] **3.3** Desplegar **Backend** (`k8s/03-backend.yaml`) con **`replicas: 2`**, `readinessProbe`/`livenessProbe` en `/api/health`, `resources.requests/limits` y montaje de `uploads-pvc` en `/app/uploads`.
+- [x] **3.4** Crear y aplicar **`HPA`** para el Backend (`k8s/05-hpa.yaml`, `minReplicas: 2`, `maxReplicas: 4`, umbral CPU `70%`).
+- [x] **3.5** Desplegar **Frontend** (`k8s/04-frontend.yaml`) con **`replicas: 2`**, `readinessProbe`/`livenessProbe` en `/` y variable `BACKEND_URL=http://backend-service:4000`.
+- [x] **3.6** Exponer el Frontend localmente vía `kubectl port-forward` en `http://localhost:8080`.
 
 ### Fase 4: Pruebas Anti-SPOF y Capturas para PPT/Informe
-- [ ] **4.1** Verificar `kubectl get all,pvc,hpa -n fitactive` con todos los pods en estado `Running` y `READY 1/1`.
-- [ ] **4.2** Probar `curl -i http://localhost:8080/api/health` y navegación completa del e-commerce conectando a Supabase.
-- [ ] **4.3** Ejecutar **Prueba de Resiliencia (Failover)**: eliminar un pod del backend (`kubectl delete pod ...`) y demostrar que `/api/health` sigue respondiendo gracias a la segunda réplica y la autorreparación.
-- [ ] **4.4** Ejecutar **Prueba de Autoescalado (`HPA`)** o verificar lectura de métricas en `kubectl top pods` / `kubectl get hpa`.
+- [x] **4.1** Verificar `kubectl get all,pvc,hpa -n fitactive` con todos los pods en estado `Running`, `READY 1/1` y `uploads-pvc` en estado `Bound`.
+- [x] **4.2** Probar `curl -i http://localhost:8080/api/health` devolviendo `HTTP/1.1 200 OK` conectando al backend y Supabase.
+- [x] **4.3** Ejecutar **Prueba de Resiliencia (Self-Healing / Failover)**: eliminado `backend-deployment-64c7657cdc-7hqhq`, Kubernetes creó `backend-deployment-64c7657cdc-psztb` y `/api/health` siguió devolviendo `HTTP/1.1 200 OK` sin caída; verificado también montaje de `uploads-pvc` en `/app/uploads` en el nuevo pod.
+- [x] **4.4** Verificar lectura real de métricas en `kubectl top pods` (`1m` CPU) y `kubectl get hpa` (`cpu: 1%/70%`).
 - [ ] **4.5** Entregar capturas y evidencia a Melany siguiendo la Sección 3 (Guía para PPT/Informe).
+
+---
+
+## Guía de Réplica en Laptop de Melany
+
+Sigue estos pasos en orden para levantar exactamente el mismo entorno Anti-SPOF en Windows:
+
+### 1. Requisitos previos
+Asegúrate de tener instalados **Docker Desktop** (abierto y en ejecución), **Kind** y **kubectl**:
+
+```powershell
+# Instalar herramientas en Windows con winget
+winget install Docker.DockerDesktop
+winget install Kubernetes.kind
+winget install Kubernetes.kubectl
+```
+
+> Cierra y vuelve a abrir PowerShell después de instalar para que `docker`, `kind` y `kubectl` queden disponibles en el `PATH`.
+
+### 2. Sincronizar el repositorio y colocar `.env.azure`
+1. Ejecuta `git pull` dentro del repositorio para obtener la última versión de `k8s/` y `ROADMAP_KIND.md`.
+2. Solicita a Aaron el archivo `.env.azure` por un canal privado (nunca por Git) y colócalo **en la raíz del proyecto** (`fitactive-ecommerce/.env.azure`).
+3. Verifica que dentro de `.env.azure` esté configurado:
+   ```env
+   SEED_ON_START=false
+   ```
+
+### 3. Construir las imágenes Docker locales
+Con **Docker Desktop abierto**, ejecuta desde la raíz del repositorio:
+
+```powershell
+docker compose --env-file .env.azure build
+```
+
+*(Esto compila el backend y el frontend inyectando las variables `VITE_*` necesarias desde `.env.azure`.)*
+
+### 4. Levantar todo el clúster Kind y exponer la app
+Ejecuta el script automatizado desde la raíz del proyecto:
+
+```powershell
+.\k8s\deploy-kind.ps1
+```
+
+Este script creará el clúster `fitactive-cluster`, instalará y parchará `metrics-server`, cargará las imágenes, creará el `Secret` desde `.env.azure`, desplegará las réplicas + PVC + HPA y abrirá `http://localhost:8080`.
+
+> Mantén esa ventana de PowerShell abierta mientras usas la app o tomas las capturas; para verificar el estado desde otra terminal usa `kubectl get all,pvc,hpa -n fitactive`.

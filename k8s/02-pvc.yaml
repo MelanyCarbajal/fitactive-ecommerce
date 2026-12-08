@@ -1,0 +1,13 @@
+# Almacenamiento persistente para imágenes de productos (/app/uploads).
+# Evita que los archivos subidos se pierdan cuando un Pod se reinicia o escala.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: uploads-pvc
+  namespace: fitactive
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
