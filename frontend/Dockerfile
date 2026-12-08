@@ -28,7 +28,12 @@ RUN find dist/assets -type f \( -name '*.js' -o -name '*.css' \) -exec gzip -9 -
 
 FROM nginx:stable-alpine
 
-COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
+# Valor por defecto para Docker Compose local; en Azure Container Apps se sobreescribe con el FQDN del backend.
+ENV BACKEND_URL=http://backend:4000
+# Restringe envsubst solo a BACKEND_URL para preservar las variables propias de Nginx ($host, $uri, etc.).
+ENV NGINX_ENVSUBST_FILTER=BACKEND_URL
+
+COPY frontend/nginx.conf.template /etc/nginx/templates/default.conf.template
 
 COPY --from=build /app/dist /usr/share/nginx/html
 
